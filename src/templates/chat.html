@@ -1,3 +1,21 @@
+<!--
+  聊天室主页面。
+
+  前端职责（纯浏览器渲染 + fetch 轮询）：
+    1. 每 2 秒 GET /api/state 拉最新 20 条热消息 + 在线列表（F3/F5）
+    2. 点击"查看更早的消息" GET /api/history 分页历史（F6）
+    3. 发送消息 POST /send，后端做 F4 限流
+    4. MySQL 挂了 → 显示降级横幅，历史翻页暂时不可用但实时聊继续
+
+  后端对应路由（见 src/app.py）：
+    GET  /chat         → 本页面（Jinja2 渲染）
+    GET  /api/state    → 轮询接口（返回 messages + online + mysql_ok）
+    GET  /api/history  → 历史分页（?before=N 主键游标）
+    POST /send         → 发消息（form-data: content）
+    POST /logout       → 登出
+
+  技术栈：原生 HTML + CSS + JavaScript，无框架依赖，开箱即用。
+-->
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -5,6 +23,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>聊天室 - {{ nickname }}</title>
   <style>
+    /* ===== 全局重置 ===== */
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
       font-family: "Microsoft YaHei", sans-serif;
@@ -13,6 +32,8 @@
       flex-direction: column;
       background: #f4f5f7;
     }
+
+    /* ===== 顶部导航栏 ===== */
     header {
       background: linear-gradient(135deg, #667eea, #764ba2);
       color: #fff;
@@ -20,7 +41,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      flex-shrink: 0;
+      flex-shrink: 0;    /* 导航栏固定高度，不随主内容伸缩 */
     }
     header h1 { font-size: 18px; font-weight: 600; }
     header .user { font-size: 13px; display: flex; align-items: center; gap: 12px; }
@@ -34,19 +55,25 @@
       font-size: 13px;
     }
     header button:hover { background: rgba(255,255,255,.3); }
+
+    /* ===== 降级横幅（MySQL 不可用时显示） ===== */
     .degrade {
       background: #fff3cd;
       color: #856404;
       font-size: 13px;
       padding: 8px 24px;
-      display: none;
+      display: none;           /* 默认隐藏，JS 检测 mysql_ok=false 时 block */
       flex-shrink: 0;
     }
+
+    /* ===== 主区域：聊天列 + 在线侧栏 ===== */
     .main { flex: 1; display: flex; overflow: hidden; }
     .chat-col { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+    /* ===== 消息区 ===== */
     #messages {
-      flex: 1;
-      overflow-y: auto;
+      flex: 1;              /* 占据聊天列剩余空间 */
+      overflow-y: auto;     /* 消息多时内部滚动 */
       padding: 20px 24px;
     }
     .msg { margin-bottom: 14px; max-width: 70%; }
@@ -58,14 +85,16 @@
       border-radius: 10px;
       font-size: 14px;
       color: #333;
-      word-break: break-all;
+      word-break: break-all;   /* 长 URL / 连续字符换行 */
       box-shadow: 0 1px 2px rgba(0,0,0,.06);
-      display: inline-block;
+      display: inline-block;  /* 气泡宽度随内容伸缩 */
     }
+    /* 自己发的消息：靠右 + 紫色气泡 */
     .msg.self { margin-left: auto; text-align: right; }
     .msg.self .meta .nick { color: #764ba2; }
     .msg.self .bubble { background: #667eea; color: #fff; }
-    .sys { text-align: center; font-size: 12px; color: #aaa; margin: 12px 0; }
+
+    /* ===== 历史翻页按钮 ===== */
     #history-box { text-align: center; padding: 8px 24px 0; }
     #load-more {
       background: none;
@@ -78,13 +107,15 @@
     }
     #load-more:hover { background: #e8eaf6; }
     #oldest-tip { font-size: 12px; color: #aaa; padding: 6px 0 0; display: none; }
+
+    /* ===== 发送区 ===== */
     .send-box {
       padding: 14px 24px;
       background: #fff;
       border-top: 1px solid #e8e8e8;
       display: flex;
       gap: 10px;
-      flex-shrink: 0;
+      flex-shrink: 0;    /* 固定在底部 */
     }
     .send-box input {
       flex: 1;
@@ -104,6 +135,8 @@
       font-size: 14px;
       cursor: pointer;
     }
+
+    /* ===== 在线侧栏 ===== */
     .sidebar {
       width: 220px;
       background: #fff;
@@ -134,38 +167,57 @@
   </style>
 </head>
 <body>
+  <!-- ===== 顶部导航 ===== -->
   <header>
     <h1>聊天室</h1>
     <div class="user">
       <span>当前用户：{{ nickname }}</span>
+      <!-- 登出走 POST（防止浏览器预加载 GET 导致误登出） -->
       <form method="post" action="{{ url_for('logout') }}" style="display:inline">
         <button type="submit">登出</button>
       </form>
     </div>
   </header>
+
+  <!-- ===== 降级横幅（MySQL 不可用时由 JS 显示） ===== -->
   <div class="degrade" id="degrade-bar">
     {% if degrade %}MySQL 不可用，已进入降级模式：消息仅保存在内存，历史翻页暂不可用，数据库恢复后自动补写归档。{% endif %}
   </div>
+
+  <!-- ===== 主区域 ===== -->
   <div class="main">
+    <!-- 聊天列：历史按钮 + 消息区 + 发送区 -->
     <div class="chat-col">
+      <!-- F6 历史翻页按钮（顶部，点击向上翻更早的） -->
       <div id="history-box">
         <button id="load-more">查看更早的消息</button>
         <div id="oldest-tip">— 已到最早的消息 —</div>
       </div>
+      <!-- F3 热消息显示区（后端返回最近 20 条） -->
       <div id="messages"></div>
+      <!-- F4 发送区（maxlength=500 前端先拦一遍，后端也会校验） -->
       <form class="send-box" id="send-form">
         <input type="text" id="content" maxlength="500" placeholder="输入消息（不超过 500 字，120 秒内不能重复发送相同内容）" autocomplete="off">
         <button type="submit">发送</button>
       </form>
     </div>
+
+    <!-- F5 在线用户侧栏 -->
     <div class="sidebar">
       <h2>在线用户 <span id="online-count">0</span> 人</h2>
       <ul id="online-list"></ul>
     </div>
   </div>
 
+  <!-- ================================================================
+       前端 JavaScript：轮询 + 渲染 + 历史翻页 + 发送
+       全部走 fetch API，不依赖任何 JS 框架
+       ================================================================ -->
   <script>
+    // Jinja2 把服务端渲染的 nickname 注入 JS
     const ME = "{{ nickname }}";
+
+    // DOM 引用（缓存起来避免每次 querySelector）
     const messagesEl = document.getElementById("messages");
     const onlineListEl = document.getElementById("online-list");
     const onlineCountEl = document.getElementById("online-count");
@@ -173,15 +225,26 @@
     const loadMoreBtn = document.getElementById("load-more");
     const oldestTip = document.getElementById("oldest-tip");
 
-    let oldestId = null;       // 历史分页游标：返回页中最小的 id
-    let noMoreHistory = false;
+    // ===== F6 历史分页状态 =====
+    let oldestId = null;       // 当前已加载页中最小的 id（下一次 before 参数）
+    let noMoreHistory = false; // 已翻到最早，不再请求
 
+    /**
+     * 时间格式化：毫秒时间戳 → HH:mm:ss
+     * 只显示时分秒，聊天室场景够用
+     */
     function fmt(ts) {
       const d = new Date(ts);
       const p = n => String(n).padStart(2, "0");
       return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
     }
 
+    /**
+     * 渲染单条消息气泡到指定容器。
+     * @param {HTMLElement} container  消息容器
+     * @param {Object} m               {key, nick, content, ts}
+     * @param {boolean} self           是否当前用户自己发的（自己→靠右+紫色气泡）
+     */
     function renderMessage(container, m, self) {
       const div = document.createElement("div");
       div.className = "msg" + (self ? " self" : "");
@@ -200,12 +263,16 @@
       container.appendChild(div);
     }
 
+    /**
+     * 渲染在线用户列表。
+     * @param {string[]} names 在线昵称（后端已排序）
+     */
     function renderOnline(names) {
       onlineCountEl.textContent = names.length;
-      onlineListEl.innerHTML = "";
+      onlineListEl.innerHTML = "";    // 清空重建（在线列表一般不长，全量重建比 diff 简单）
       names.forEach(n => {
         const li = document.createElement("li");
-        if (n === ME) li.className = "me";
+        if (n === ME) li.className = "me";   // 高亮自己
         const dot = document.createElement("span");
         dot.className = "online-dot";
         li.appendChild(dot);
@@ -214,26 +281,35 @@
       });
     }
 
-    // 每 2 秒轮询：最近 20 条热消息 + 在线列表 + 降级标记
+    // ================================================================
+    // F3 轮询：每 2 秒拉 /api/state
+    // 返回最近 20 条热消息 + 在线列表 + MySQL 可用性
+    // ================================================================
     async function pollState() {
       try {
         const resp = await fetch("/api/state");
-        if (resp.status === 401) { location.href = "/"; return; }
+        if (resp.status === 401) { location.href = "/"; return; }  // 令牌过期 → 跳登录页
         const data = await resp.json();
+        // 全量清空重绘（热窗口只有 20 条，O(20) 开销可忽略）
         messagesEl.innerHTML = "";
         data.messages.forEach(m => renderMessage(messagesEl, m, m.nick === ME));
-        messagesEl.scrollTop = messagesEl.scrollHeight;
+        messagesEl.scrollTop = messagesEl.scrollHeight;  // 滚到最底部看最新
         renderOnline(data.online);
+        // MySQL 挂了 → 显示降级横幅
         degradeBar.style.display = data.mysql_ok ? "none" : "block";
         if (!data.mysql_ok) {
           degradeBar.textContent = "MySQL 不可用，已进入降级模式：消息仅保存在内存，历史翻页暂不可用，数据库恢复后自动补写归档。";
         }
-      } catch (e) { /* 网络抖动，下轮重试 */ }
+      } catch (e) { /* 网络抖动，下轮再试 */ }
     }
 
-    // 历史翻页：主键游标，走 MySQL 冷区
+    // ================================================================
+    // F6 历史翻页：主键游标分页，走 MySQL 冷区
+    // 点击"查看更早的消息"按钮触发
+    // ================================================================
     async function loadHistory() {
-      if (noMoreHistory) return;
+      if (noMoreHistory) return;    // 已翻到底，不再请求
+      // 第一页不传 before；后续页传 oldestId（上一页最小的 id）
       const url = oldestId === null ? "/api/history" : `/api/history?before=${oldestId}`;
       try {
         const resp = await fetch(url);
@@ -241,12 +317,13 @@
         if (resp.status === 503) { alert("数据库不可用，历史消息暂时无法查询"); return; }
         const page = await resp.json();
         if (!page.messages.length) {
+          // 空页 → 已翻到底
           noMoreHistory = true;
           oldestTip.style.display = "block";
           loadMoreBtn.style.display = "none";
           return;
         }
-        // 从旧到新插入到消息区顶部
+        // 把翻页结果插到消息区顶部（旧→新）
         const frag = document.createDocumentFragment();
         [...page.messages].reverse().forEach(m => {
           const div = document.createElement("div");
@@ -266,9 +343,11 @@
           frag.appendChild(div);
         });
         messagesEl.prepend(frag);
+        // 第一次翻页后保持滚在底部看最新，翻页时让用户自己滚
         if (oldestId === null) messagesEl.scrollTop = messagesEl.scrollHeight;
-        oldestId = page.oldest_id;
+        oldestId = page.oldest_id;   // 游标推进：本页最小的 id 作为下一页 before
         if (!page.has_more) {
+          // has_more=false → 后端已经没更早的了
           noMoreHistory = true;
           oldestTip.style.display = "block";
           loadMoreBtn.style.display = "none";
@@ -278,7 +357,10 @@
 
     loadMoreBtn.addEventListener("click", loadHistory);
 
-    // 发送消息
+    // ================================================================
+    // F4 发送消息：POST /send（form-data）
+    // 后端校验：非空 + ≤500 字 + 120 秒内重复拦截
+    // ================================================================
     document.getElementById("send-form").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const input = document.getElementById("content");
@@ -290,16 +372,18 @@
       if (resp.status === 401) { location.href = "/"; return; }
       const data = await resp.json();
       if (resp.status === 429) {
+        // 429 限流：显示剩余秒数
         alert(`发送过于频繁：${data.remain} 秒内不能重复发送相同内容（剩余 ${data.remain} 秒）`);
         return;
       }
       if (!resp.ok) { alert(data.error || "发送失败"); return; }
       input.value = "";
-      pollState();
+      pollState();   // 立即刷新一次（不等下一个 2 秒轮询周期）
     });
 
+    // ===== 启动：首次渲染 + 定时轮询 =====
     pollState();
-    setInterval(pollState, 2000);
+    setInterval(pollState, 2000);  // 每 2 秒轮询一次（F2/F3/F5 联动）
   </script>
 </body>
 </html>

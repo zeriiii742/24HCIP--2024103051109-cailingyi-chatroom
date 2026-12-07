@@ -1,3 +1,20 @@
+<!--
+  登录页面（Jinja2 模板）。
+
+  流程：
+    1. 用户填昵称 → POST /login
+    2. 后端 Redis SADD chat:names 原子占位（F1 并发安全）
+    3. MySQL UPSERT accounts（唯一性最终裁决）
+    4. Redis SET NX EX 签发令牌（F2，30 分钟过期）
+    5. 302 重定向 + Set-Cookie: chat_token
+
+  失败场景：
+    - 昵称重复 → 后端返回 login.html 带 error="该昵称已被占用..."
+    - MySQL 不可用 → 降级放行（实时聊天正常，历史翻页不可用）
+
+  前端无 JS：登录页是纯后端渲染 + 表单提交，体验简洁。
+  聊天室页面（chat.html）才是带轮询和实时渲染的 SPA 风格。
+-->
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -5,6 +22,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>进入聊天室</title>
   <style>
+    /* ===== 基础重置 ===== */
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
       font-family: "Microsoft YaHei", sans-serif;
@@ -12,8 +30,11 @@
       display: flex;
       align-items: center;
       justify-content: center;
+      /* 品牌色渐变，与聊天室页的 header 同色系 */
       background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
     }
+
+    /* ===== 登录卡片 ===== */
     .card {
       background: #fff;
       border-radius: 12px;
@@ -23,6 +44,8 @@
     }
     h1 { font-size: 22px; color: #333; text-align: center; margin-bottom: 8px; }
     .sub { font-size: 13px; color: #888; text-align: center; margin-bottom: 24px; }
+
+    /* ===== 表单 ===== */
     label { display: block; font-size: 14px; color: #555; margin-bottom: 8px; }
     input[type=text] {
       width: 100%;
@@ -33,7 +56,7 @@
       outline: none;
       transition: border-color .2s;
     }
-    input[type=text]:focus { border-color: #667eea; }
+    input[type=text]:focus { border-color: #667eea; }  /* 聚焦高亮 */
     .hint { font-size: 12px; color: #aaa; margin-top: 6px; }
     button {
       width: 100%;
@@ -48,6 +71,8 @@
       transition: opacity .2s;
     }
     button:hover { opacity: .9; }
+
+    /* ===== 错误提示 ===== */
     .error {
       background: #fde8e8;
       color: #c0392b;
@@ -62,9 +87,14 @@
   <div class="card">
     <h1>聊天室</h1>
     <p class="sub">输入昵称即可进入（MySQL + Redis 双库架构）</p>
+
+    <!-- Jinja2 条件渲染：后端传 error 才显示错误框 -->
     {% if error %}<div class="error">{{ error }}</div>{% endif %}
+
+    <!-- POST 到 /login，后端做 F1 昵称原子占位 + F2 令牌签发 -->
     <form method="post" action="{{ url_for('login') }}">
       <label for="nickname">昵称</label>
+      <!-- maxlength=32 前端先拦一遍，后端也会校验（len > 32 拒绝） -->
       <input type="text" id="nickname" name="nickname"
              maxlength="32" placeholder="请输入 1-32 位昵称" autofocus required>
       <p class="hint">同一昵称仅允许一人使用；重复发送相同内容将被限制 120 秒。</p>
