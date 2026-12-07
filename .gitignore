@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# 环境变量与敏感信息（禁止提交真实口令）
+.env
+*.log
+
+# Redis 持久化文件与导出数据
+*.rdb
+*.aof
+data/
+exports/
+
+# IDE
+.idea/
+.vscode/
+.tools/
