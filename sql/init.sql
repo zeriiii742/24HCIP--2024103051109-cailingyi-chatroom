@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   nickname      VARCHAR(32)  NOT NULL COMMENT '昵称（1-32位字符）',
   created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   last_login_at DATETIME     NULL COMMENT '最近登录时间',
-  status        TINYINT      NOT NULL DEFAULT 1 COMMENT '状态：1在用 0禁用',
+  status        TINYINT      NOT NULL DEgugFAULT 1 COMMENT '状态：1在用 0禁用',
   UNIQUE KEY uk_nickname (nickname)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci
   COMMENT = '账号表（MySQL 冷区，昵称唯一性的最终裁决）';
