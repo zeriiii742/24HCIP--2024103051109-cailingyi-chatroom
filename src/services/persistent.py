@@ -38,6 +38,7 @@ def upsert_account(nickname: str) -> bool:
 
 
 def account_exists(nickname: str) -> bool:
+    """查询账号是否已在 MySQL 存在（重建昵称集合时使用）。"""
     conn = get_conn()
     try:
         with conn.cursor() as cur:
@@ -48,6 +49,7 @@ def account_exists(nickname: str) -> bool:
 
 
 def count_accounts() -> int:
+    """账号总数（对账用）。"""
     conn = get_conn()
     try:
         with conn.cursor() as cur:
@@ -72,6 +74,7 @@ def all_nicknames() -> list[str]:
 # 登录审计
 # ------------------------------------------------------------------
 def record_audit(nickname: str, action: str, source_ip: str) -> None:
+    """写登录/登出审计日志。"""
     conn = get_conn()
     try:
         with conn.cursor() as cur:
@@ -108,6 +111,7 @@ def archive_message(payload_json: str) -> str:
 
 
 def count_messages() -> int:
+    """消息表总条数（对账用）。"""
     conn = get_conn()
     try:
         with conn.cursor() as cur:

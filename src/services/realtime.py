@@ -32,6 +32,7 @@ def release_nickname(nickname: str) -> None:
 
 
 def nickname_taken(nickname: str) -> bool:
+    """查询昵称是否已被占用（不写操作，纯查询）。"""
     return get_redis().sismember(keys.NAMES_SET, nickname)
 
 
@@ -62,6 +63,7 @@ def validate_token(token: str) -> str | None:
 
 
 def revoke_token(token: str) -> None:
+    """注销会话令牌（用户主动登出时调用）。"""
     get_redis().delete(keys.token_key(token))
 
 
@@ -115,6 +117,7 @@ def get_hot_messages(count: int = 20) -> list[dict]:
 
 
 def hot_window_length() -> int:
+    """热窗口当前消息数量（用于容量判定 F7）。"""
     return get_redis().llen(keys.HOT_LIST)
 
 
@@ -122,6 +125,7 @@ def hot_window_length() -> int:
 # 在线集合与心跳（F5）
 # ------------------------------------------------------------------
 def go_online(nickname: str) -> None:
+    """加入在线集合 + 初始化活跃时间（pipeline 原子提交）。"""
     r = get_redis()
     pipe = r.pipeline(transaction=True)
     pipe.sadd(keys.ONLINE_SET, nickname)
@@ -130,10 +134,12 @@ def go_online(nickname: str) -> None:
 
 
 def heartbeat(nickname: str) -> None:
+    """更新活跃时间戳（前端每 60 秒调用一次）。"""
     get_redis().hset(keys.ACTIVE_HASH, nickname, int(time.time()))
 
 
 def go_offline(nickname: str) -> None:
+    """从在线集合移除 + 清活跃时间（pipeline 原子提交）。"""
     r = get_redis()
     pipe = r.pipeline(transaction=True)
     pipe.srem(keys.ONLINE_SET, nickname)
@@ -142,10 +148,12 @@ def go_offline(nickname: str) -> None:
 
 
 def online_members() -> list[str]:
+    """返回在线昵称列表（字母序）。"""
     return sorted(get_redis().smembers(keys.ONLINE_SET))
 
 
 def online_count() -> int:
+    """在线用户数。"""
     return get_redis().scard(keys.ONLINE_SET)
 
 

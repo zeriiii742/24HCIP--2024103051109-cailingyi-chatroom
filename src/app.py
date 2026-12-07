@@ -24,16 +24,24 @@ COOKIE_TOKEN = "chat_token"
 # 后台线程：归档 worker（Write-Behind）与在线超时清理
 # ------------------------------------------------------------------
 def start_background_workers() -> None:
+    """Flask 进程启动时拉起两个守护线程。
+
+    1. archiver：轮询 chat:pending 队列，批量写 MySQL（Write-Behind 核心）
+    2. online-cleanup：每 60 秒扫描活跃时间戳，超过 ONLINE_TIMEOUT 秒无活动
+       的用户自动踢下线（F5 兜底机制，防止浏览器直接关导致在线集合残留）
+    """
+    # Write-Behind 归档 worker：独立线程运行，不阻塞 Flask 请求
     threading.Thread(target=run_worker, name="archiver", daemon=True).start()
 
     def cleanup_loop() -> None:
+        """在线超时兜底：心跳丢失 10 分钟的用户从在线集合清除。"""
         import time
 
         while True:
             try:
                 realtime.cleanup_offline_users()
             except Exception:
-                pass
+                pass  # Redis 抖动不影响主进程
             time.sleep(60)
 
     threading.Thread(target=cleanup_loop, name="online-cleanup", daemon=True).start()
@@ -206,5 +214,7 @@ def api_history():
 
 
 if __name__ == "__main__":
+    # 先启动守护线程（归档 + 在线清理），再拉起 Flask 服务
+    # Flask 使用 threaded=True 支持多用户并发请求
     start_background_workers()
     app.run(host=config.FLASK_HOST, port=config.FLASK_PORT, debug=False, threaded=True)
