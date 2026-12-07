@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>进入聊天室</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: "Microsoft YaHei", sans-serif;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    }
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 40px 36px;
+      width: 360px;
+      box-shadow: 0 20px 60px rgba(0,0,0,.3);
+    }
+    h1 { font-size: 22px; color: #333; text-align: center; margin-bottom: 8px; }
+    .sub { font-size: 13px; color: #888; text-align: center; margin-bottom: 24px; }
+    label { display: block; font-size: 14px; color: #555; margin-bottom: 8px; }
+    input[type=text] {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      font-size: 15px;
+      outline: none;
+      transition: border-color .2s;
+    }
+    input[type=text]:focus { border-color: #667eea; }
+    .hint { font-size: 12px; color: #aaa; margin-top: 6px; }
+    button {
+      width: 100%;
+      margin-top: 20px;
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #667eea, #764ba2);
+      color: #fff;
+      font-size: 16px;
+      cursor: pointer;
+      transition: opacity .2s;
+    }
+    button:hover { opacity: .9; }
+    .error {
+      background: #fde8e8;
+      color: #c0392b;
+      font-size: 13px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>聊天室</h1>
+    <p class="sub">输入昵称即可进入（MySQL + Redis 双库架构）</p>
+    {% if error %}<div class="error">{{ error }}</div>{% endif %}
+    <form method="post" action="{{ url_for('login') }}">
+      <label for="nickname">昵称</label>
+      <input type="text" id="nickname" name="nickname"
+             maxlength="32" placeholder="请输入 1-32 位昵称" autofocus required>
+      <p class="hint">同一昵称仅允许一人使用；重复发送相同内容将被限制 120 秒。</p>
+      <button type="submit">进入聊天室</button>
+    </form>
+  </div>
+</body>
+</html>
